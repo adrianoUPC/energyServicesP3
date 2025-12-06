@@ -1,181 +1,46 @@
 # -*- coding: utf-8 -*-
 """
+La Palma Solar Radiation Forecasting Dashboard
 Created on Thu Jul 15 21:06:17 2021
 
 @author: Adriano Caprara, 98007, IST Lisboa
-Energy services project 3: Solar radiation regression model for the Canary
-    Island of La Palma
 
-Input files:
-LaPalmaElMix.csv
-ElMixEspanaIEA.csv
-
-allstations.csv
-
-error_metrics.csv
-df_XGBR.csv
-
-allmodel_stations.csv
-
-
+Dash web application for visualizing solar radiation forecasting and 
+weather station data for La Palma, Canary Islands.
 """
 
-#%% 1. IMPORT CLEAN AND PROCESSED DATA
-import pandas as pd
-import geopandas
-import numpy as np
-import plotly
+# Standard library imports
 import plotly.express as px
-import plotly.graph_objs as go
 
+# Local imports
+from src import config
+from src.data_loader import load_all_data
+from src.visualizations import (
+    render100StackedChart,
+    display_map,
+    display_timeseries,
+    display_surface,
+    render_boxplot,
+    render_model_prediction
+)
 
-lpmix = pd.read_csv("LaPalmaElMix.csv", delimiter = ";", index_col = 0)
-lpmix_percentage = lpmix.div(lpmix.sum(axis = 1), axis = 0) * 100
+# Load all data
+print("Loading data...")
+data = load_all_data()
 
-esmix_raw = pd.read_csv("ElMixEspanaIEA.csv", skiprows = 4, index_col = 0)
-esmix_raw = esmix_raw.drop("Units", axis = 1)
-esmix = esmix_raw.copy()
-esmix = esmix_raw.fillna(0)
-esmix_percentage = esmix.div(esmix.sum(axis = 1), axis = 0) * 100
+# Extract data for easier access
+lpmix_percentage = data["lpmix_percentage"]
+esmix_percentage = data["esmix_percentage"]
+loc_df = data["loc_df"]
+stations = data["stations"]
+error_metrics = data["error_metrics"]
+XGBR_df = data["XGBR_df"]
+model_results = data["model_results"]
+print("Data loaded successfully!")
 
-station_loc = geopandas.read_file("db3089b76ba846baba34b8f2d24506d5.gdb-point.shp")
-
-#mapper to connect the object-ID to the names of the sensors
-mapper = {"mont-tricias":17, "bodeganorte":19, "centrovis-cab":35, 
-          "cabildo":36, "mont-samagallo":23, 
-          "lossauces":35, "balsa-laguna":24, "sanantonio":16,
-          "loscanarios":2, "fagundo":10, "labombilla":14, "eltime":9, 
-          "centrovis-aemet":13, "aeropuer-aemet":12, "balsa-adeyaham":11,
-          "salinas":15, "helipuerto":3, "mont-cumbre":37, "mont-picocruz":30}
-
-station_names = list(mapper.keys())
-station_names2 = station_names.copy()
-station_names2.remove("loscanarios") #remove "loscanarios"
-
-locations = {}
-for key in mapper:
-    point = station_loc["geometry"][station_loc["OBJECTID"] == mapper[key]].values
-    locations[key] = point
-
-names = list(locations.keys())
-points = list(locations.values())
-lat = []
-long = []
-for point in points:
-    long.append(float(point.x))
-    lat.append(float(point.y))
-    
-loc_df = pd.DataFrame()
-loc_df["station_name"] = pd.Series(names)
-loc_df["points"] = pd.Series(points)
-loc_df["lat"] = pd.Series(lat)
-loc_df["long"] = pd.Series(long)
-loc_df["size"] = pd.Series(np.ones(19)*9)
-
-stations = {}
-for key in mapper:
-    stations[key] = pd.read_csv(key + ".csv")
-    stations[key]["time"] = pd.to_datetime(stations[key]["time"])
-    stations[key] = stations[key].set_index("time", drop = True)
-    
-#loscanarios analysis... (import results of regression model)
-
-error_metrics = pd.read_csv("error_metrics.csv", index_col = 0)
-XGBR_df = pd.read_csv("XGBR_df.csv")
-
-model_results = {}
-for name in station_names:
-    if name != "loscanarios":
-        model_dfi = pd.read_csv("model_" + name + ".csv", index_col = 0)
-        model_results[name] = model_dfi
-        
-#%% FUNCITONS DEFINITION
-
-def render100StackedChart(df, title):
-    fig = go.Figure()
-    for col in df.columns:
-        fig.add_trace(go.Bar(
-            y = df[col],
-            x = df.index,
-            name = col
-            ))
-    fig.update_layout(
-            yaxis=dict(
-            title_text= title + " Electricity Generation Mix",
-            ticktext=["0%", "20%", "40%", "60%","80%","100%"],
-            tickvals=[0, 20, 40, 60, 80, 100],
-            tickmode="array",
-            titlefont=dict(size=15),
-        ),
-        autosize=True,
-        # width=1000,
-        # height=400,
-        # paper_bgcolor='rgba(0,0,0,0)',
-        # plot_bgcolor='rgba(0,0,0,0)',
-        title={
-            'text': title + " Electricity Generation Mix",
-            'y':0.96,
-            'x':0.5,
-            'xanchor': 'center',
-            'yanchor': 'top'},
-        barmode='relative')
-    return fig
-
-def multipleTimeseries(features, station):
-    # data = station[[features]]
-    # fig = go.Figure()
-    # fi
-    # for feature in features:
-    #     fig.add_trace(go.Line(
-    #         x = data.index,
-    #         y = 
-    #         ))
-    data_filt = stations[station][[features]]
-    fig = px.line(data_filt, x=data_filt.index, y=data_filt)
-    fig.update_layout(title_text="Raw Timeseries with Range Slider")
-    fig.update_layout(
-        xaxis=dict(
-            rangeselector=dict(
-                buttons=list([
-                    dict(count=1,
-                          label="1m",
-                          step="month",
-                          stepmode="backward"),
-                    dict(count=6,
-                          label="6m",
-                          step="month",
-                          stepmode="backward"),
-                    dict(count=1,
-                          label="YTD",
-                          step="year",
-                          stepmode="todate"),
-                    dict(count=1,
-                          label="1y",
-                          step="year",
-                          stepmode="backward"),
-                    dict(step="all")
-                ])
-            ),
-            rangeslider=dict(
-                visible=True
-            ),
-            type="date"
-        )
-    )
-    return fig
-
-
-def display_map(loc_df):
-    fig = px.scatter_mapbox(loc_df, lat="lat", lon="long", 
-                            hover_data=["station_name"], 
-                            color = loc_df["station_name"],
-                            size = "size",
-                            zoom = 9.5)
-    fig.update_layout(mapbox_style="open-street-map")
-    fig.update_layout(margin={"r":0,"t":0,"l":0,"b":0})
-    return fig
-
+# Helper function for generating tables
 def generate_table(dataframe):
+    """Generate HTML table from DataFrame"""
     return html.Table([
         html.Thead(
             html.Tr([html.Th(col) for col in dataframe.columns])
@@ -241,13 +106,13 @@ def render_tab(tab):
             html.H6('The electricity generation mix of La Palma in the Canary Islands Archipelago is extremely reliant on fossil fuels, with little change in the past decade.'
                     + "The spanish national electricity mix, on the other hand, is very different and has been improving constantly in the last 30 years, as evidenced by the plots."),
             dcc.Graph(
-                id = "lapalma-mix",
-                figure = render100StackedChart(lpmix_percentage, "La Palma")
-                ),
+                id="lapalma-mix",
+                figure=render100StackedChart(lpmix_percentage, "La Palma")
+            ),
             dcc.Graph(
-                id = "national-mix",
-                figure = render100StackedChart(esmix_percentage, "Spain National")
-                ),
+                id="national-mix",
+                figure=render100StackedChart(esmix_percentage, "Spain National")
+            ),
             html.H5("Opportunity",
                     style = {
                      "font-weight":"bold"}),
@@ -329,10 +194,10 @@ def render_tab(tab):
             html.H6("After having built the model on the data of the sensor 'loscanarios', using the method 'Extreme Gradient Boosting', chosen according to the error metrics, the following radiation profiles were obtained for the other sensors."),
             html.H6("Choose Sensor: "),
             dcc.Dropdown(
-                id = "choose-station",
-                options = [{"label":x, "value":x} for x in station_names2],
-                value = "fagundo"
-                ),
+                id="choose-station",
+                options=[{"label": x, "value": x} for x in config.STATION_NAMES_NO_LOSCANARIOS],
+                value="fagundo"
+            ),
             dcc.Graph(
                 id = "plot-choose-station")
         ])
@@ -405,69 +270,28 @@ def renderPlotType(plotType):
 @app.callback(Output("timeseries", "figure"),
               Input("select-sensor", "value"),
               Input("select-feature", "value"))
-
 def displayTimeseries(sensor, feature):
-    data_filt = stations[sensor][[feature]].copy()
-    data_filt = data_filt.dropna()
-    data_filt["Date"] = data_filt.index
-    fig = px.line(data_filt, x=data_filt["Date"], y=data_filt[feature])
-    fig.update_layout(title_text="Raw Timeseries of: " + feature)
-    return fig
+    return display_timeseries(stations, sensor, feature)
+
 
 @app.callback(Output("surface", "figure"),
               Input("select-sensor", "value"),
               Input("select-feature", "value"))
-
 def displaySurface(sensor, feature):
-    if feature not in stations[sensor].columns:
-        return go.Figure()
-    features = [feature, "Hour"]
-    df_map = stations[sensor][features]
-    df_map.index = df_map.index.date
-    df_map_pivot = df_map.pivot(columns = "Hour")
-    df_map_pivot.dropna()
-    fig = go.Figure(data=[go.Surface(z=df_map_pivot.values, 
-                                 x = np.array(range(24)),
-                                 y = df_map.index
-                                 )
-                      ])
-    fig.update_layout(autosize=False,
-                  width=1500, height=800,
-                  ),
-    fig.update_layout(scene = dict(
-                    xaxis_title='Hour',
-                    yaxis_title='Date',
-                    zaxis_title=feature,
-                    ))
-    fig.update_layout(
-        title={
-            'text': str("Daily " + features[0] + " over time"),
-            'y':0.9,
-            'x':0.5,
-            'xanchor': 'center',
-            'yanchor': 'top'},
-        xaxis_title={"text":"Hour"},
-        yaxis_title="Date",
-        )
-    return fig
-    
+    return display_surface(stations, sensor, feature)
+
+
 @app.callback(Output("boxplot", "figure"),
               Input("select-sensor", "value"),
               Input("select-feature", "value"))
+def renderBoxplot(sensor, feature):
+    return render_boxplot(stations, sensor, feature)
 
-def render_boxplot(sensor, feature):
-    data_filt = stations[sensor][[feature]]
-    fig = px.box(data_filt, x = data_filt.index.year, y = data_filt[feature])
-    fig.update_layout(title_text = "Boxplot of " + sensor + " for the years recorded: " + feature)
-    fig.update_xaxes(title_text='Years')
-    return fig    
-    
+
 @app.callback(Output("plot-choose-station", "figure"),
               Input("choose-station", "value"))
-
-def render_model(station):
-    fig = px.line(model_results[station], y=model_results[station][station])
-    return fig
+def renderModelPrediction(station):
+    return render_model_prediction(model_results, station)
 
 if __name__ == '__main__':
     app.run_server(debug=True)
